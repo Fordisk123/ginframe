@@ -26,46 +26,55 @@ func GetDb(ctx context.Context) *gorm.DB {
 	}
 }
 
-func InitDb() {
+func InitDb(customLogger ...gormLogger.Interface) {
 	db = openMysqlDB(viper.GetString("db.username"),
 		viper.GetString("db.password"),
 		viper.GetString("db.address"),
-		viper.GetString("db.name"))
+		viper.GetString("db.name"),
+		customLogger...)
 }
 
-func openMysqlDB(username, password, addr, name string) *gorm.DB {
-	var logLevel gormLogger.LogLevel
-	logLevelConf := strings.TrimSpace(strings.ToLower(viper.GetString("db.log_level")))
-	switch logLevelConf {
-	case "info":
-		{
+func openMysqlDB(username, password, addr, name string, customLogger ...gormLogger.Interface) *gorm.DB {
+	var logger gormLogger.Interface
+
+	// 如果传入了自定义logger，使用自定义logger
+	if len(customLogger) > 0 && customLogger[0] != nil {
+		logger = customLogger[0]
+	} else {
+		// 否则使用默认logger
+		var logLevel gormLogger.LogLevel
+		logLevelConf := strings.TrimSpace(strings.ToLower(viper.GetString("db.log_level")))
+		switch logLevelConf {
+		case "info":
+			{
+				logLevel = gormLogger.Info
+			}
+		case "silent":
+			{
+				logLevel = gormLogger.Silent
+			}
+		case "warn":
+			{
+				logLevel = gormLogger.Warn
+			}
+		case "error":
+			{
+				logLevel = gormLogger.Error
+			}
+		default:
 			logLevel = gormLogger.Info
 		}
-	case "silent":
-		{
-			logLevel = gormLogger.Silent
-		}
-	case "warn":
-		{
-			logLevel = gormLogger.Warn
-		}
-	case "error":
-		{
-			logLevel = gormLogger.Error
-		}
-	default:
-		logLevel = gormLogger.Info
-	}
 
-	newLogger := gormLogger.New(
-		log.New(flog.DefaultLogger.GetWriter(), "\r\n", log.LstdFlags), // io writer
-		gormLogger.Config{
-			SlowThreshold:             3 * time.Second, // Slow SQL threshold
-			LogLevel:                  logLevel,        // Log level
-			IgnoreRecordNotFoundError: true,            // Ignore ErrRecordNotFound error for logger
-			Colorful:                  true,            // Disable color
-		},
-	)
+		logger = gormLogger.New(
+			log.New(flog.DefaultLogger.GetWriter(), "\r\n", log.LstdFlags), // io writer
+			gormLogger.Config{
+				SlowThreshold:             3 * time.Second, // Slow SQL threshold
+				LogLevel:                  logLevel,        // Log level
+				IgnoreRecordNotFoundError: true,            // Ignore ErrRecordNotFound error for logger
+				Colorful:                  true,            // Disable color
+			},
+		)
+	}
 
 	df := viper.GetBool("db.disable_foreignKey")
 
@@ -75,7 +84,7 @@ func openMysqlDB(username, password, addr, name string) *gorm.DB {
 	}
 	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8&parseTime=True&loc=Local", username, password, addrs[0], addrs[1], name)
 	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{
-		Logger:                                   newLogger,
+		Logger:                                   logger,
 		DisableForeignKeyConstraintWhenMigrating: df,
 	})
 
